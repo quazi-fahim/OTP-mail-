@@ -11,7 +11,8 @@ exports.saveOtp=async(email,otp,resendCount=1)=>{
   }
   const key=`otp:${email}`
  const value={
-    otp:otp.toString(),resendCount,
+    otp:otp.toString(),
+    resendCount,
     lastSent:Date.now()
  }
    console.log("👉 SAVING OTP:", key, value);

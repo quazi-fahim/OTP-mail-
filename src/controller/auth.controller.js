@@ -8,10 +8,15 @@ const {
   saveOtp,
   deleteOtp,
 } = require("../config/redis.otp");
-const { SendOtpMail, generateOtp } = require("../utils/mailer");
+const {
+  SendOtpMail,
+  generateOtp,
+  forgotOtpMail,
+  resendOtpMail,
+} = require("../utils/mailer");
 exports.register = async (req, res) => {
   try {
-    let { email, password } = req.body;
+    let { email, password, name } = req.body;
     console.log("saveOtp is:", saveOtp);
 
     if (!email || !password) {
@@ -25,6 +30,7 @@ exports.register = async (req, res) => {
     if (!user) {
       const hash = await bcrypt.hash(password, 10);
       user = await User.create({
+        name,
         email,
         password: hash,
         isVerified: false,
@@ -35,7 +41,15 @@ exports.register = async (req, res) => {
     console.log("🔥 BEFORE saveOtp");
     await saveOtp(email, otp, 1);
     console.log("🔥 AFTER saveOtp");
-    await SendOtpMail(email, otp);
+    console.log("📧 EMAIL BEFORE SEND:", email);
+
+    const userName = user?.name || name || "User";
+
+    await SendOtpMail({
+      email,
+      name: userName,
+      otp,
+    });
     console.log("🧪 OTP IMMEDIATE:", await getOtp(email));
 
     res.status(200).json({
@@ -74,6 +88,9 @@ exports.verifyOtp = async (req, res) => {
     }
 
     user.isVerified = true;
+//     if (!user.name) {
+//   user.name = "User";
+// }
     await user.save();
 
     await deleteOtp(email);
@@ -81,7 +98,7 @@ exports.verifyOtp = async (req, res) => {
     const token = jwt.sign(
       { id: user._id, email: user.email },
       process.env.SECRET_KEY,
-      { expiresIn: "7d" }, 
+      { expiresIn: "7d" },
     );
 
     res.status(200).json({
@@ -125,8 +142,6 @@ exports.login = async (req, res) => {
   }
 };
 
-
-
 exports.resendOtpRoute = async (req, res) => {
   try {
     let { email } = req.body;
@@ -157,13 +172,91 @@ exports.resendOtpRoute = async (req, res) => {
     const resendCount = otpData ? otpData.resendCount + 1 : 1;
 
     await saveOtp(email, otp, resendCount);
-
-    l;
-    await SendOtpMail(email, otp);
+    const userName = user?.name || name || "User";
+    await resendOtpMail({ email, name: userName, otp });
 
     res.status(200).json({
       message: "OTP resent to email",
       resendCount,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+exports.forgotPassword = async (req, res) => {
+  try {
+    let { email } = req.body;
+
+    if (!email) {
+      return res.status(400).json({ message: "Email required" });
+    }
+
+    email = email.trim().toLowerCase();
+
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    if (!user.isVerified) {
+      return res.status(400).json({ message: "Email not found verified" });
+    }
+
+    const otp = generateOtp();
+
+    await saveOtp(email, otp, 1);
+    await forgotOtpMail({
+      email,
+      name,
+      otp,
+    });
+
+    res.status(200).json({
+      message: "OTP resent to email",
+      resendCount,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+exports.forgotPassword = async (req, res) => {
+  try {
+    if (!req.body) {
+      return res.status(400).json({ message: "Request body missing" });
+    }
+
+    let { email } = req.body;
+
+    if (!email) {
+      return res.status(400).json({ message: "Email required" });
+    }
+
+    email = email.trim().toLowerCase();
+
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    if (!user.isVerified) {
+      return res.status(400).json({ message: "Email not verified" });
+    }
+
+    const otp = generateOtp();
+
+    await saveOtp(email, otp, 1);
+
+    await forgotOtpMail({
+      email,
+      name: user.name || "User", // ✅ FIX
+      otp,
+    });
+
+    res.status(200).json({
+      message: "Password reset OTP sent to email",
     });
   } catch (err) {
     console.error(err);
